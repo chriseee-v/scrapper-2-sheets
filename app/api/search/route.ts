@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { firecrawlSearch } from "@/lib/firecrawl";
+import { firecrawlMultiSearch } from "@/lib/firecrawl";
 import { parseResult, urlKey } from "@/lib/parse";
 
 export const runtime = "nodejs";
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 export async function POST(req: Request) {
   try {
@@ -12,9 +12,20 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "query is required" }, { status: 400 });
     }
 
-    const results = await firecrawlSearch(query, Number(limit) || 20);
+    // One query per non-empty line — each line is a separate Google search
+    // whose ~100 results are merged and de-duplicated below.
+    const queries = query
+      .split("\n")
+      .map((q) => q.trim())
+      .filter(Boolean)
+      .slice(0, 40); // safety cap on number of searches per run
 
-    // Parse + dedupe within this batch (by linkedin handle).
+    const { results, ran, failed } = await firecrawlMultiSearch(
+      queries,
+      Number(limit) || 50
+    );
+
+    // Parse + dedupe across all queries (by linkedin handle).
     const seen = new Set<string>();
     const rows = [];
     for (const r of results) {
@@ -24,7 +35,7 @@ export async function POST(req: Request) {
       rows.push(parseResult(r));
     }
 
-    return NextResponse.json({ rows, count: rows.length });
+    return NextResponse.json({ rows, count: rows.length, ran, failed });
   } catch (err: any) {
     return NextResponse.json(
       { error: err?.message ?? "search failed" },

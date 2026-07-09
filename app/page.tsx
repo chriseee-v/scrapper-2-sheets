@@ -16,6 +16,13 @@ type Row = {
 const DEFAULT_QUERY =
   'site:linkedin.com/in ("BSc Sports Science" OR "MSc Sports Science") India';
 
+// Google caps each query at ~100 results, so scaling means running variations.
+// These major hubs each surface a different result set for the same base query.
+const CITY_VARIANTS = [
+  "Mumbai", "Delhi", "Bengaluru", "Hyderabad", "Chennai", "Pune", "Kolkata",
+  "Ahmedabad", "Chandigarh", "Kochi", "Jaipur", "Coimbatore",
+];
+
 const COLS: { key: keyof Row; label: string; wide?: boolean }[] = [
   { key: "name", label: "Name" },
   { key: "role", label: "Role/Education", wide: true },
@@ -29,7 +36,7 @@ const COLS: { key: keyof Row; label: string; wide?: boolean }[] = [
 
 export default function Page() {
   const [query, setQuery] = useState(DEFAULT_QUERY);
-  const [limit, setLimit] = useState(20);
+  const [limit, setLimit] = useState(50);
   const [rows, setRows] = useState<Row[]>([]);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [searching, setSearching] = useState(false);
@@ -53,7 +60,10 @@ export default function Page() {
       if (!res.ok) throw new Error(data.error || "search failed");
       setRows(data.rows);
       setSelected(new Set(data.rows.map((_: Row, i: number) => i)));
-      setMsg({ text: `Found ${data.count} unique profiles.`, kind: "ok" });
+      setMsg({
+        text: `Ran ${data.ran} quer${data.ran === 1 ? "y" : "ies"} → ${data.count} unique profiles${data.failed ? ` (${data.failed} queries failed)` : ""}.`,
+        kind: "ok",
+      });
     } catch (e: any) {
       setMsg({ text: e.message, kind: "err" });
     } finally {
@@ -115,6 +125,15 @@ export default function Page() {
     setSelected(allSelected ? new Set() : new Set(rows.map((_, i) => i)));
   }
 
+  // Expands the first query line into one city-scoped query per hub, so each
+  // Google search returns a different ~100 results to merge + dedupe.
+  function addCityVariants() {
+    const base = query.split("\n").map((l) => l.trim()).filter(Boolean)[0];
+    if (!base) return;
+    const lines = CITY_VARIANTS.map((c) => `${base} ${c}`);
+    setQuery([base, ...lines].join("\n"));
+  }
+
   return (
     <div className="wrap">
       <h1>LinkedIn Lead Scraper</h1>
@@ -126,27 +145,30 @@ export default function Page() {
       <div className="panel">
         <div className="row">
           <div className="grow">
-            <label>Google search query</label>
+            <label>Google queries — one per line (each runs separately, results merged &amp; deduped)</label>
             <textarea
-              rows={2}
+              rows={4}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
           <div className="num">
-            <label>Results</label>
+            <label>Max / query (≤100)</label>
             <input
               type="number"
               min={1}
               max={100}
               value={limit}
-              onChange={(e) => setLimit(Number(e.target.value))}
+              onChange={(e) => setLimit(Math.min(100, Number(e.target.value)))}
             />
           </div>
         </div>
         <div className="actions">
           <button className="primary" onClick={runSearch} disabled={searching}>
             {searching ? "Searching…" : "Run search"}
+          </button>
+          <button onClick={addCityVariants} disabled={searching}>
+            + Add India city variants
           </button>
           {rows.length > 0 && (
             <>
